@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0">
+    <title>Onion Jump Pro - Kembali ke Asal</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #1a1a1a; font-family: 'Arial Black', sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; touch-action: manipulation; }
+        #game-container { position: relative; width: 400px; height: 600px; background: #70c5ce; border: 6px solid #333; border-radius: 15px; overflow: hidden; box-shadow: 0 0 50px rgba(0,0,0,0.6); }
+        canvas { display: block; }
+        
+        /* UI Screens */
+        .screen { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); display: flex; flex-direction: column; justify-content: center; align-items: center; color: white; z-index: 10; padding: 20px; box-sizing: border-box; }
+        #score-display { position: absolute; top: 20px; width: 100%; text-align: center; color: white; font-size: 60px; text-shadow: 4px 4px 0 #000; z-index: 5; display: none; pointer-events: none; }
+        
+        /* Buttons */
+        .btn { padding: 12px 30px; font-size: 20px; background: #ff9800; color: white; border: none; border-radius: 50px; cursor: pointer; box-shadow: 0 5px 0 #e68900; margin: 8px 0; font-weight: bold; text-transform: uppercase; min-width: 200px; }
+        .btn:active { transform: translateY(3px); box-shadow: 0 2px 0 #e68900; }
+        .btn-small { min-width: auto; padding: 8px 15px; font-size: 14px; }
+        .btn-back { background: #607d8b; box-shadow: 0 5px 0 #455a64; margin-top: 20px; }
+
+        /* Customization Grid */
+        .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px; margin-bottom: 20px; width: 90%; }
+        .item { border: 3px solid #555; border-radius: 10px; padding: 15px; cursor: pointer; text-align: center; background: #333; font-size: 14px; }
+        .item.selected { border-color: #ff9800; background: #444; }
+
+        h1 { font-size: 36px; color: #ffeb3b; margin: 0 0 20px 0; text-shadow: 3px 3px 0 #000; text-align: center; }
+        h2 { font-size: 20px; margin: 10px 0; color: #ff9800; text-transform: uppercase; }
+        .setting-row { display: flex; justify-content: space-between; width: 80%; align-items: center; margin: 10px 0; }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div id="score-display">0</div>
+
+    <div id="main-menu" class="screen">
+        <h1>ONION JUMP</h1>
+        <button class="btn" id="playBtn">MAINKAN</button>
+        <button class="btn" id="openCustomBtn">KUSTOMISASI</button>
+        <button class="btn" id="openSettingsBtn">PENGATURAN</button>
+    </div>
+
+    <div id="custom-screen" class="screen" style="display:none;">
+        <h1>KUSTOM</h1>
+        
+        <h2>KARAKTER</h2>
+        <div class="grid" id="char-grid">
+            <div class="item selected" data-type="char" data-val="white">Bawang Putih</div>
+            <div class="item" data-type="char" data-val="red">Bawang Merah</div>
+        </div>
+
+        <h2>BACKGROUND</h2>
+        <div class="grid" id="bg-grid">
+            <div class="item selected" data-type="bg" data-val="cloudy">Berawan</div>
+            <div class="item" data-type="bg" data-val="city">Perkotaan</div>
+        </div>
+
+        <button class="btn btn-back" id="backToMenu1">KEMBALI</button>
+    </div>
+
+    <div id="settings-screen" class="screen" style="display:none;">
+        <h1>PENGATURAN</h1>
+        <div class="setting-row">
+            <span>GETARAN</span>
+            <button class="btn btn-small" id="vibrateBtn">ON</button>
+        </div>
+        <div class="setting-row">
+            <span>MUSIK</span>
+            <button class="btn btn-small" id="musicBtn">OFF</button>
+        </div>
+        <button class="btn btn-back" id="backToMenu2">KEMBALI</button>
+    </div>
+
+    <div id="game-over-screen" class="screen" style="display:none;">
+        <h1>MATI COK!</h1>
+        <p id="final-score">Skor: 0</p>
+        <button class="btn" id="restartBtn">MAIN LAGI</button>
+        <button class="btn btn-back" id="menuBtn">MENU</button>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+</div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score-display');
+    const screens = {
+        menu: document.getElementById('main-menu'),
+        custom: document.getElementById('custom-screen'),
+        settings: document.getElementById('settings-screen'),
+        over: document.getElementById('game-over-screen')
+    };
+
+    canvas.width = 400; canvas.height = 600;
+
+    // Game Variables
+    let frames = 0, score = 0, gameActive = false, groundX = 0;
+    let config = { char: 'white', bg: 'cloudy', pipe: '#2e7d32', vibrate: true, music: false };
+
+    // Objek Bawang Asli (Tidak Kotak)
+    const onion = {
+        x: 80, y: 300, velocity: 0, gravity: 0.3, jump: 6.5, rotation: 0,
+        radius: 18, // Hitbox tabrakan bulat
+        draw() {
+            ctx.save();
+            ctx.translate(this.x, this.y);
+            ctx.rotate(this.rotation);
+            
+            // Warna badan berdasarkan kustomisasi bawang
+            ctx.fillStyle = config.char === 'white' ? "#fdf5e6" : "#ff5252"; // Putih gading atau Merah bawang
+            ctx.beginPath();
+            ctx.ellipse(0, 0, this.radius, 22, 0, 0, Math.PI * 2); // Bentuk bawang bulat
+            ctx.fill();
+            ctx.strokeStyle = "#333"; ctx.lineWidth = 2; ctx.stroke();
+            
+            // Mata
+            ctx.fillStyle = "#000";
+            ctx.beginPath(); ctx.arc(6, -5, 2.5, 0, Math.PI*2); ctx.fill();
+            ctx.beginPath(); ctx.arc(-5, -5, 2.5, 0, Math.PI*2); ctx.fill();
+            
+            // Daun Hijau di Atas (Asli)
+            ctx.fillStyle = "#4caf50";
+            ctx.beginPath();
+            ctx.moveTo(-6, -21); ctx.quadraticCurveTo(-12, -38, 2, -22); ctx.fill();
+            ctx.beginPath();
+            ctx.moveTo(6, -21); ctx.quadraticCurveTo(12, -38, -2, -22); ctx.fill();
+            
+            ctx.restore();
+        },
+        update() {
+            if (!gameActive) return;
+            this.velocity += this.gravity;
+            this.y += this.velocity;
+            this.rotation = Math.min(Math.PI/4, Math.max(-Math.PI/8, this.velocity * 0.1));
+            
+            // Cek tabrakan tanah
+            const groundY = canvas.height - 60;
+            if (this.y + 18 > groundY) {
+                this.y = groundY - 18;
+                triggerGameOver();
+            }
+            // Batas atas
+            if (this.y - 18 < 0) { this.y = 18; this.velocity = 0; }
+        },
+        flap() {
+            if (!gameActive) return;
+            this.velocity = -this.jump;
+        }
+    };
+
+    const pipes = {
+        list: [], gap: 170, width: 75, speed: 3.5,
+        update() {
+            if (!gameActive) return;
+            if (frames % 95 === 0) {
+                const top = Math.random() * 250 + 70;
+                this.list.push({ x: canvas.width, top: top, passed: false });
+            }
+            
+            this.list.forEach((p, i) => {
+                p.x -= this.speed;
+                
+                // Mekanik Tabrakan (Presisi untuk bentuk bulat bawang)
+                const margin = 14; // Hitbox margin
+                if (onion.x + margin > p.x && onion.x - margin < p.x + this.width) {
+                    if (onion.y - margin < p.top || onion.y + margin > p.top + this.gap) {
+                        triggerGameOver();
+                    }
+                }
+                
+                // Skor
+                if (!p.passed && p.x + this.width < onion.x) { 
+                    p.passed = true; 
+                    score++; 
+                    scoreEl.innerText = score; 
+                }
+                
+                if (p.x + this.width < -100) this.list.splice(i, 1);
+            });
+        },
+        draw() {
+            ctx.fillStyle = "#2e7d32";
+            ctx.strokeStyle = "#1a1a1a";
+            ctx.lineWidth = 2;
+            this.list.forEach(p => {
+                // Pipa atas
+                ctx.fillRect(p.x, 0, this.width, p.top);
+                ctx.strokeRect(p.x, 0, this.width, p.top);
+                // Pipa bawah
+                ctx.fillRect(p.x, p.top + this.gap, this.width, canvas.height);
+                ctx.strokeRect(p.x, p.top + this.gap, this.width, canvas.height);
+            });
+        }
+    };
+
+    function drawBackground() {
+        if (config.bg === 'cloudy') {
+            ctx.fillStyle = "#70c5ce"; // Langit Biru
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = "white"; // Awan sederhana
+            ctx.beginPath(); ctx.arc(100, 100, 30, 0, Math.PI*2); ctx.fill();
+            ctx.beginPath(); ctx.arc(130, 100, 25, 0, Math.PI*2); ctx.fill();
+            ctx.beginPath(); ctx.arc(300, 150, 40, 0, Math.PI*2); ctx.fill();
+        } else {
+            ctx.fillStyle = "#2c3e50"; // Langit Malam Kota
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            // Siluet Gedung
+            ctx.fillStyle = "#34495e";
+            ctx.fillRect(50, 400, 60, 200);
+            ctx.fillRect(140, 350, 80, 250);
+            ctx.fillRect(280, 420, 70, 180);
+            // Jendela
+            ctx.fillStyle = "#f1c40f";
+            ctx.fillRect(70, 420, 10, 10); ctx.fillRect(160, 380, 10, 10);
+        }
+        
+        // Ground
+        if (gameActive) groundX = (groundX - 3.5) % 40;
+        ctx.fillStyle = "#ded895"; ctx.fillRect(0, canvas.height - 60, canvas.width, 60);
+        ctx.fillStyle = "#817b32"; ctx.fillRect(0, canvas.height - 62, canvas.width, 2);
+    }
+
+    function triggerGameOver() {
+        if (!gameActive) return;
+        gameActive = false;
+        if (config.vibrate && window.navigator && window.navigator.vibrate) {
+            window.navigator.vibrate(200);
+        }
+        screens.over.style.display = 'flex';
+        scoreEl.style.display = 'none';
+        document.getElementById('final-score').innerText = "Skor: " + score;
+    }
+
+    function startGame() {
+        gameActive = true; 
+        score = 0; 
+        frames = 0; 
+        onion.y = 300; 
+        onion.velocity = 0; 
+        pipes.list = [];
+        scoreEl.innerText = "0"; 
+        scoreEl.style.display = "block";
+        Object.values(screens).forEach(s => s.style.display = 'none');
+    }
+
+    // Navigasi Event
+    document.getElementById('playBtn').onclick = startGame;
+    document.getElementById('restartBtn').onclick = startGame;
+    document.getElementById('openCustomBtn').onclick = () => { screens.menu.style.display = 'none'; screens.custom.style.display = 'flex'; };
+    document.getElementById('openSettingsBtn').onclick = () => { screens.menu.style.display = 'none'; screens.settings.style.display = 'flex'; };
+    
+    const backToMenu = () => {
+        Object.values(screens).forEach(s => s.style.display = 'none');
+        screens.menu.style.display = 'flex';
+        scoreEl.style.display = 'none';
+    };
+    
+    document.getElementById('backToMenu1').onclick = backToMenu;
+    document.getElementById('backToMenu2').onclick = backToMenu;
+    document.getElementById('menuBtn').onclick = backToMenu;
+
+    // Klik Item Kustomisasi
+    document.querySelectorAll('.item').forEach(item => {
+        item.onclick = function() {
+            const type = this.dataset.type;
+            document.querySelectorAll(`.item[data-type="${type}"]`).forEach(i => i.classList.remove('selected'));
+            this.classList.add('selected');
+            config[type] = this.dataset.val;
+        };
+    });
+
+    // Pengaturan
+    document.getElementById('vibrateBtn').onclick = function() {
+        config.vibrate = !config.vibrate;
+        this.innerText = config.vibrate ? "ON" : "OFF";
+    };
+    document.getElementById('musicBtn').onclick = function() {
+        config.music = !config.music;
+        this.innerText = config.music ? "ON" : "OFF";
+    };
+
+    function loop() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        drawBackground();
+        pipes.update(); 
+        pipes.draw();
+        onion.update(); // Kembali menggunakan objek onion asli
+        onion.draw();
+        
+        if (gameActive) frames++;
+        requestAnimationFrame(loop);
+    }
+
+    // Kontrol Input
+    const controlAction = (e) => {
+        if (gameActive) onion.flap(); // Kembali menggunakan objek onion asli
+        if (e && e.cancelable) e.preventDefault();
+    };
+
+    window.onmousedown = controlAction;
+    window.ontouchstart = controlAction;
+    window.onkeydown = (e) => { if (e.code === 'Space') controlAction(e); };
+
+    loop();
+</script>
+</body>
+</html>
